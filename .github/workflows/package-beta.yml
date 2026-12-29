@@ -1,0 +1,33 @@
+name: Publish 1.2.0 beta 1
+on:
+  push:
+    branches: [package/1.2.0-beta.1]
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 1cdae5f777bfe025e510c07ae55cb4f94e9a4862
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet run --project tests/DeviceLookup.Tests -c Release
+      - run: dotnet publish src/DeviceLookup -c Release -r win-x64 --self-contained true -p:Version=1.2.0-beta.1 -o publish
+      - run: dotnet tool install --global vpk --version 1.2.161
+      - run: vpk pack --packId DeviceLookup --packVersion 1.2.0-beta.1 --packDir publish --mainExe DeviceLookup.exe --packTitle "Device Lookup"
+      - name: Verify packages and publish only as a pre-release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip = "Releases/DeviceLookup-win-Portable.zip"
+          $exe = "Releases/DeviceLookup-win-Setup.exe"
+          if (!(Test-Path $zip) -or !(Test-Path $exe)) { throw "Missing packages" }
+          Expand-Archive $zip -DestinationPath check
+          if (!(Get-ChildItem check -Recurse -Filter DeviceLookup.exe)) { throw "Missing application" }
+          gh release create v1.2.0-beta.1 $zip $exe --target 1cdae5f777bfe025e510c07ae55cb4f94e9a4862 --prerelease --latest=false --title "Device Lookup 1.2.0 Beta 1" --notes "Windows x64 preview. Use the portable ZIP to test alongside the stable version. Open Settings and choose Prepare Dell for Dell Command. Includes single, bulk and barcode lookups, filtered CSV export and performance improvements. Live Dell model and warranty results still need verification."
