@@ -7,15 +7,13 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>DeviceLookup</AssemblyName>
     <RootNamespace>DeviceLookup</RootNamespace>
-    <Version>1.1.0</Version>
+    <Version>1.2.0-beta.1</Version>
     <!-- Application.ThemeMode (Windows 11 look for built-in controls) is still flagged experimental -->
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\DeviceLookup.Core\DeviceLookup.Core.csproj" />
-    <!-- Floating versions on purpose for the first build; pin them once it works. -->
-    <PackageReference Include="Velopack" Version="*" />
-    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="*" />
+    <PackageReference Include="Velopack" Version="1.2.161" />
   </ItemGroup>
 </Project>

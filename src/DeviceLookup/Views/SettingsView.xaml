@@ -33,11 +33,12 @@
                             <CheckBox Content="Enable Dell lookup" IsChecked="{Binding DellEnabled}" Margin="0,4"/>
 
                             <TextBlock Text="Dell lookup method" Style="{StaticResource SectionTitle}" Margin="0,18,0,10"/>
-                            <RadioButton GroupName="DellMode" Content="Public lookup (web)" IsChecked="{Binding IsPublicMode}" Margin="0,4"/>
-                            <RadioButton GroupName="DellMode" Content="API preferred (use API when available)" IsChecked="{Binding IsApiPreferred}" Margin="0,4"/>
+                            <RadioButton GroupName="DellMode" Content="Dell Command (no API key)" IsChecked="{Binding IsPublicMode}" Margin="0,4"/>
+                            <RadioButton GroupName="DellMode" Content="Automatic (API if configured, otherwise Dell Command)" IsChecked="{Binding IsApiPreferred}" Margin="0,4"/>
                             <RadioButton GroupName="DellMode" Content="API only (requires valid API credentials)" IsChecked="{Binding IsApiOnly}" Margin="0,4"/>
                             <TextBlock Style="{StaticResource MutedText}" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0"
-                                       Text="Dell blocks automated web lookups, so Dell devices need API credentials."/>
+                                       Text="Prepare Dell once to download and extract Dell’s verified Windows package for this user. Dell’s license applies. No TechDirect key required for this mode."/>
+                            <Button Style="{StaticResource SecondaryButton}" Command="{Binding PrepareCommand}" Content="{Binding CommandStatus}" Margin="0,10,0,0"/>
                         </StackPanel>
                     </Border>
 

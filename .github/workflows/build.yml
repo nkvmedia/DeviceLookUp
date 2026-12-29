@@ -59,3 +59,9 @@ jobs:
           name: app-log
           path: ${{ env.LOCALAPPDATA }}\DeviceLookup\Logs
           if-no-files-found: ignore
+
+
+      - name: Check Dell Command extraction on Windows (no service tags)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        timeout-minutes: 8
+        run: dotnet run --no-build --project tests/DeviceLookup.Tests -c Release -- --prepare-dell

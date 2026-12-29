@@ -11,6 +11,7 @@ public sealed class AppServices
     public required ILookupService Lookup { get; init; }
     public required IPlatform Platform { get; init; }
     public required IUpdateService Updates { get; init; }
+    public DellCommand? Command { get; init; }
     public DellProvider? Dell { get; init; }
     public ResultCache? Cache { get; init; }
     public DeviceImageService? Images { get; init; }
@@ -31,6 +32,7 @@ public sealed class AppServices
         var settings = store.Load();
         var cache = new ResultCache(Path.Combine(dir, "cache.json"));
         var lenovo = new LenovoProvider();
+        var command = new DellCommand(dir);
         var dell = new DellProvider(() => settings);
         return new AppServices
         {
@@ -38,8 +40,9 @@ public sealed class AppServices
             Store = store,
             Cache = cache,
             Dell = dell,
+            Command = command,
             Images = new DeviceImageService(Path.Combine(dir, "images")),
-            Lookup = new DeviceLookupService(lenovo, dell, () => settings, cache),
+            Lookup = new DeviceLookupService(lenovo, dell, () => settings, cache, new DellCommandProvider(command.QueryAsync, () => command.Available)),
             Platform = platform,
             Updates = updates
         };

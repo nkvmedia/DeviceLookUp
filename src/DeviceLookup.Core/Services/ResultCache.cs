@@ -48,7 +48,6 @@ public sealed class ResultCache
     public void Store(DeviceResult r)
     {
         if (r.Status != LookupStatus.Found) return;
-        var flush = false;
         lock (_gate)
         {
             Load()[r.SerialNumber] = new Entry
@@ -57,9 +56,9 @@ public sealed class ResultCache
                 Mtm = r.Mtm, WarrantyName = r.WarrantyName, WarrantyNote = r.WarrantyNote, ImageUrl = r.ImageUrl,
                 Start = r.WarrantyStart, End = r.WarrantyEnd, StoredAtUtc = DateTime.UtcNow
             };
-            flush = ++_unsaved >= 25;
+            _unsaved++;
         }
-        if (flush) Flush();
+
     }
 
     public void Clear()
@@ -76,7 +75,8 @@ public sealed class ResultCache
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-                File.WriteAllText(_path, JsonSerializer.Serialize(_items));
+                File.WriteAllText(_path + ".tmp", JsonSerializer.Serialize(_items));
+                File.Move(_path + ".tmp", _path, true);
                 _unsaved = 0;
             }
             catch (Exception ex) { AppLogger.Error("Save cache", ex); }

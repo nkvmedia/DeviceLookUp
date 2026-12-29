@@ -303,6 +303,125 @@ await Test("settings save secret encrypted, never in plain text", async () =>
     await Task.CompletedTask;
 });
 
+Console.WriteLine("Dell Command");
+const string report = """
+Service Tag,Machine Description,Service Level Description,Start Date,End Date
+ABC1234,"Latitude 5440, 14",Basic,2024-01-03,2025-01-02
+DEF5678,Precision 5570,Onsite,2017-02-01,2022-01-31
+ABC1234,"Latitude 5440, 14",ProSupport,2024-01-03,2029-01-02
+""";
+await Test("five-year plan, quoted product and expired second tag", () =>
+{
+    var rows = DellCommandProvider.Parse(report);
+    Eq(2, rows.Count);
+    var r = rows["ABC1234"];
+    Eq("Latitude 5440, 14", r.Model);
+    Eq("ProSupport", r.WarrantyName);
+    Eq(new DateOnly(2024, 1, 3), r.WarrantyStart);
+    Eq(new DateOnly(2029, 1, 2), r.WarrantyEnd);
+    Eq(WarrantyState.Active, r.WarrantyState);
+    Eq(WarrantyState.Expired, rows["DEF5678"].WarrantyState);
+    return Task.CompletedTask;
+});
+await Test("regional delimiter and dates with times", () =>
+{
+    var row = DellCommandProvider.Parse("\uFEFFServiceTag;SystemDescription;EndDate\nabc1234;Latitude;2028-07-26T23:59:59Z")["ABC1234"];
+    Eq(new DateOnly(2028, 7, 26), row.WarrantyEnd);
+    return Task.CompletedTask;
+});
+await Test("unexpected or incomplete reports produce retryable failures", async () =>
+{
+    foreach (var csv in new[] { "", "wrong,header\n1,2", report.Replace("ABC1234","ZZZ0000"),
+        "ServiceTag,Model,EndDate\nABC1234,Latitude,invalid" })
+    {
+        var p = new DellCommandProvider((_, _) => Task.FromResult(csv), () => true);
+        Eq(LookupStatus.Failed, (await p.LookupAsync("ABC1234", default)).Status);
+    }
+});
+await Test("no credentials, mixed bulk with duplicates preserves row data", async () =>
+{
+    int calls = 0;
+    var cli = new DellCommandProvider((tags, _) =>
+    {
+        Interlocked.Increment(ref calls);
+        Eq(2, tags.Length);
+        return Task.FromResult(report);
+    }, () => true);
+    var settings = new AppSettings();
+    var api = new FakeProvider("Dell", LookupStatus.Found, false);
+    var lookup = new DeviceLookupService(new FakeProvider("Lenovo", LookupStatus.Found), api, () => settings, null, cli);
+    var vm = new BulkViewModel(Services(lookup, settings));
+    var rows = new[] { "ABC1234", "PF4Q9WYF", "DEF5678", "ABC1234" }
+        .Select(t => new DeviceResult { SerialNumber = t }).ToArray();
+    rows[3].OriginalColumns["Owner"] = "Example";
+    vm.LoadRows(rows, "test.csv");
+    vm.StartCommand.Execute(null);
+    for (int i = 0; i < 300 && vm.IsRunning; i++) await Task.Delay(10);
+    Eq(1, calls); Eq(0, api.Calls); Eq(4, vm.FoundCount);
+    Eq("Lenovo", rows[1].Manufacturer); Eq("Dell", rows[0].Manufacturer);
+    Eq("ProSupport", rows[3].WarrantyName); Eq("Example", rows[3].OriginalColumns["Owner"]);
+    Eq(100d, vm.Progress);
+    settings.DellMode = DellMode.ApiOnly;
+    Eq(LookupStatus.Failed, (await lookup.LookupAsync("ABC1234", VendorChoice.Dell, default)).Status);
+    Eq(1, calls);
+});
+await Test("10,000 synthetic tags use 100 batches and match by serial", async () =>
+{
+    int calls = 0;
+    var tags = Enumerable.Range(1, 10000).Select(i => $"T{i:000000}").ToArray();
+    var batch = new DellCommandProvider((group, _) =>
+    {
+        Interlocked.Increment(ref calls);
+        return Task.FromResult("ServiceTag,Model,EndDate\n" +
+            string.Join("\n", group.Reverse().Select(t => $"{t},Model {t},2029-12-01")));
+    }, () => true).ForBatch(tags, default);
+    await Parallel.ForEachAsync(tags, async (t, ct) =>
+        Eq("Model " + t, (await batch.LookupAsync(t, ct)).Model));
+    Eq(100, calls);
+});
+await Test("command cancellation is propagated", async () =>
+{
+    using var cts = new CancellationTokenSource();
+    var cli = new DellCommandProvider(async (_, ct) => { await Task.Delay(-1, ct); return ""; }, () => true);
+    var pending = cli.LookupAsync("ABC1234", cts.Token);
+    cts.Cancel();
+    try { await pending; throw new Exception("cancel lost"); }
+    catch (OperationCanceledException) { }
+});
+await Test("unavailable Lenovo warranty is retried and disabled cache ignored", async () =>
+{
+    var settings = new AppSettings();
+    var cache = new ResultCache(Path.Combine(AppLogger.DataFolder, "partial.json"));
+    cache.Store(new DeviceResult { SerialNumber = "PF4Q9WYF", Manufacturer = "Lenovo",
+        Status = LookupStatus.Found, WarrantyNote = "Unavailable" });
+    var lenovo = new FakeProvider("Lenovo", LookupStatus.Found);
+    var lookup = Router(lenovo, new FakeProvider("Dell", LookupStatus.NotFound), settings, cache);
+    await lookup.LookupAsync("PF4Q9WYF", VendorChoice.Auto, default);
+    Eq(1, lenovo.Calls);
+    settings.LenovoEnabled = false;
+    Eq(LookupStatus.Failed, (await lookup.LookupAsync("PF4Q9WYF", VendorChoice.Lenovo, default)).Status);
+});
+await Test("permanent HTTP error does not retry", async () =>
+{
+    int count = 0;
+    var h = new FakeHandler(req =>
+    {
+        if (req.RequestUri!.AbsolutePath.Contains("oauth")) return Reply("{\"access_token\":\"tok\"}");
+        count++;
+        return new HttpResponseMessage(HttpStatusCode.Forbidden);
+    });
+    var result = await new DellProvider(() => dellCreds, h).LookupAsync("ABC1234", default);
+    Eq(1, count); Eq(LookupStatus.Failed, result.Status);
+});
+
+if (args.Contains("--prepare-dell"))
+    await Test("prepare Dell Command on Windows", async () =>
+    {
+        var tool = new DellCommand(AppLogger.DataFolder);
+        await tool.PrepareAsync(default);
+        True(tool.Available, "Dell Command missing");
+    });
+
 Console.WriteLine();
 Console.WriteLine($"{passed} passed, {failures} failed");
 return failures == 0 ? 0 : 1;

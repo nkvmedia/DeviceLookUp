@@ -29,6 +29,23 @@ public static class Ui
 {
     public static SynchronizationContext? Context { get; set; }
 
+    public static Task RunAsync(Action action)
+    {
+        var ctx = Context;
+        if (ctx == null || SynchronizationContext.Current == ctx)
+        {
+            action();
+            return Task.CompletedTask;
+        }
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ctx.Post(_ =>
+        {
+            try { action(); done.SetResult(); }
+            catch (Exception ex) { done.SetException(ex); }
+        }, null);
+        return done.Task;
+    }
+
     public static void Run(Action action)
     {
         var ctx = Context;

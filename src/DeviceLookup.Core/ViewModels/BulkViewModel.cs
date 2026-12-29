@@ -22,7 +22,7 @@ public sealed class BulkViewModel : ObservableObject
         StartCommand = new AsyncRelayCommand(_ => RunAsync(r => r.Status == LookupStatus.Pending), _ => !_running && Rows.Any(r => r.Status == LookupStatus.Pending));
         RetryCommand = new AsyncRelayCommand(_ => RunAsync(r => r.Status == LookupStatus.Failed), _ => !_running && Rows.Any(r => r.Status == LookupStatus.Failed));
         StopCommand = new RelayCommand(_ => _cts?.Cancel(), _ => _running);
-        ExportCommand = new RelayCommand(_ => Export(), _ => Rows.Count > 0);
+        ExportCommand = new RelayCommand(_ => Export(), _ => !_running && VisibleRows.Count > 0);
         ClearCommand = new RelayCommand(_ => ClearAll(), _ => !_running && Rows.Count > 0);
     }
 
@@ -105,7 +105,13 @@ public sealed class BulkViewModel : ObservableObject
 
         foreach (var r in work) { r.Status = LookupStatus.Pending; r.Error = ""; }
         _total = Rows.Count;
-        _done = Rows.Count - work.Count;
+        var lookup = _s.Lookup is DeviceLookupService router
+            ? router.ForBulk(work.Select(r => r.SerialNumber), vendor, ct) : _s.Lookup;
+        var progressGate = new object();
+        FoundCount = Rows.Count(r => r.Status == LookupStatus.Found);
+        FailedCount = Rows.Count(r => r.Status == LookupStatus.Failed);
+        NotFoundCount = Rows.Count(r => r.Status == LookupStatus.NotFound);
+        _done = FoundCount + FailedCount + NotFoundCount;
         IsRunning = true;
         UpdateProgress(sw);
         var toast = _s.Toasts.Progress("Bulk lookup running…", $"{work.Count} devices");
@@ -115,13 +121,19 @@ public sealed class BulkViewModel : ObservableObject
             await Parallel.ForEachAsync(work, new ParallelOptions { MaxDegreeOfParallelism = degree, CancellationToken = ct },
                 async (row, token) =>
                 {
-                    Ui.Run(() => row.Status = LookupStatus.Looking);
-                    var res = await _s.Lookup.LookupAsync(row.SerialNumber, vendor, token).ConfigureAwait(false);
-                    Ui.Run(() =>
+                    await Ui.RunAsync(() => row.Status = LookupStatus.Looking);
+                    var res = await lookup.LookupAsync(row.SerialNumber, vendor, token).ConfigureAwait(false);
+                    await Ui.RunAsync(() =>
                     {
-                        row.ApplyFrom(res);
-                        Interlocked.Increment(ref _done);
-                        UpdateProgress(sw);
+                        lock (progressGate)
+                        {
+                            row.ApplyFrom(res);
+                            if (res.Status == LookupStatus.Found) FoundCount++;
+                            if (res.Status == LookupStatus.Failed) FailedCount++;
+                            if (res.Status == LookupStatus.NotFound) NotFoundCount++;
+                            _done++;
+                            UpdateProgress(sw);
+                        }
                     });
                 });
             _s.Toasts.Finish(toast, ToastKind.Info, "Bulk lookup completed",
@@ -146,9 +158,6 @@ public sealed class BulkViewModel : ObservableObject
 
     private void UpdateProgress(Stopwatch sw)
     {
-        FoundCount = Rows.Count(r => r.Status == LookupStatus.Found);
-        FailedCount = Rows.Count(r => r.Status == LookupStatus.Failed);
-        NotFoundCount = Rows.Count(r => r.Status == LookupStatus.NotFound);
         Progress = _total == 0 ? 0 : Math.Min(100, _done * 100.0 / _total);
         ElapsedText = FormatElapsed(sw.Elapsed);
         OnPropertyChanged(nameof(ProgressText));
@@ -181,6 +190,7 @@ public sealed class BulkViewModel : ObservableObject
 
         VisibleRows.Clear();
         foreach (var r in shown) VisibleRows.Add(r);
+        ExportCommand.RaiseCanExecuteChanged();
     }
 
     private static bool Matches(DeviceResult r, string q) =>
@@ -193,7 +203,7 @@ public sealed class BulkViewModel : ObservableObject
         if (path == null) return;
         try
         {
-            CsvService.Export(Rows, path);
+            CsvService.Export(VisibleRows, path);
             _s.Toasts.Success("Export complete", Path.GetFileName(path));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

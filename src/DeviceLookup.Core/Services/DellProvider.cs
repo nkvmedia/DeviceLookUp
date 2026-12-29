@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Net.Http.Headers;
 using System.Text.Json;
 using DeviceLookup.Core.Models;
 
@@ -104,7 +103,7 @@ public sealed class DellProvider : ILookupProvider
             _token = doc.RootElement.GetProperty("access_token").GetString()
                      ?? throw new DellAuthException("Dell sign-in returned no token.");
             var seconds = doc.RootElement.TryGetProperty("expires_in", out var e) && e.TryGetInt32(out var n) ? n : 3600;
-            _tokenExpiry = DateTime.UtcNow.AddSeconds(Math.Max(60, seconds - 60));
+            _tokenExpiry = DateTime.UtcNow.AddSeconds(Math.Max(0, seconds - 60));
             _tokenFor = key;
             return _token;
         }
@@ -113,9 +112,8 @@ public sealed class DellProvider : ILookupProvider
 
     private async Task<string> GetEntitlementsAsync(string tag, string token, CancellationToken ct)
     {
-        _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return await HttpRetry.GetStringAsync(_http,
-            $"{EntitlementsUrl}?servicetags={Uri.EscapeDataString(tag)}", _retryDelay, ct).ConfigureAwait(false);
+            $"{EntitlementsUrl}?servicetags={Uri.EscapeDataString(tag)}", _retryDelay, ct, bearer: token).ConfigureAwait(false);
     }
 
     /// <summary>Fills a result from Dell's asset-entitlements JSON.</summary>
@@ -134,7 +132,7 @@ public sealed class DellProvider : ILookupProvider
         var system = Str(asset, "systemDescription");
         var line = Str(asset, "productLineDescription");
         r.Product = !string.IsNullOrWhiteSpace(system) ? system : line;
-        r.Model = line;
+        r.Model = r.Product;
         r.Status = LookupStatus.Found;
 
         if (asset.TryGetProperty("entitlements", out var ents) && ents.ValueKind == JsonValueKind.Array)

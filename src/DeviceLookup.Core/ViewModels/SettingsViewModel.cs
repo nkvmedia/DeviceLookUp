@@ -13,6 +13,7 @@ public sealed class SettingsViewModel : ObservableObject
     public SettingsViewModel(AppServices services)
     {
         _s = services;
+        PrepareCommand = new AsyncRelayCommand(_ => PrepareAsync());
         TestCommand = new AsyncRelayCommand(_ => TestAsync(), _ => !_testing);
         ClearCacheCommand = new RelayCommand(_ => ClearCache());
     }
@@ -54,6 +55,28 @@ public sealed class SettingsViewModel : ObservableObject
     {
         apply();
         _s.SaveSettings();
+    }
+
+    public AsyncRelayCommand PrepareCommand { get; }
+    public string CommandStatus => _s.Command?.Available == true ? "Dell Command detected" : "Prepare Dell (28 MB)";
+
+    private async Task PrepareAsync()
+    {
+        if (_s.Command == null) return;
+        if (_s.Command.Available) { _s.Toasts.Info("Dell Command already available"); return; }
+        var toast = _s.Toasts.Progress("Preparing Dell", "Downloading and verifying Dell Command…");
+        try
+        {
+            await _s.Command.PrepareAsync(CancellationToken.None);
+            OnPropertyChanged(nameof(CommandStatus));
+            _s.SaveSettings();
+            _s.Toasts.Finish(toast, ToastKind.Success, "Dell Command detected", "Ready to try a service tag.");
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("Dell preparation failed", ex);
+            _s.Toasts.Finish(toast, ToastKind.Error, "Dell setup failed", ex.Message, 12);
+        }
     }
 
     private async Task TestAsync()

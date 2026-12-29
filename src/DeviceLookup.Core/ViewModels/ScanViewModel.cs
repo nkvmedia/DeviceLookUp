@@ -8,6 +8,7 @@ namespace DeviceLookup.Core.ViewModels;
 public sealed class ScanViewModel : ObservableObject
 {
     private readonly AppServices _s;
+    private readonly SemaphoreSlim _slots;
     private readonly HashSet<string> _seen = new(StringComparer.OrdinalIgnoreCase);
     private string _scanText = "";
     private int _found, _notFound;
@@ -15,6 +16,7 @@ public sealed class ScanViewModel : ObservableObject
     public ScanViewModel(AppServices services)
     {
         _s = services;
+        _slots = new(Math.Clamp(services.Settings.ConcurrentLookups, 1, 10));
         SubmitCommand = new RelayCommand(_ => Submit());
         ExportCommand = new RelayCommand(_ => Export(), _ => Scans.Count > 0);
         ClearCommand = new RelayCommand(_ => ClearList(), _ => Scans.Count > 0);
@@ -51,6 +53,7 @@ public sealed class ScanViewModel : ObservableObject
 
     private async Task ResolveAsync(DeviceResult row)
     {
+        await _slots.WaitAsync();
         try
         {
             var res = await _s.Lookup.LookupAsync(row.SerialNumber, VendorChoice.Auto, CancellationToken.None);
@@ -64,6 +67,8 @@ public sealed class ScanViewModel : ObservableObject
             row.Status = LookupStatus.Failed;
             row.Error = "Unexpected error. See the log.";
         }
+        finally { _slots.Release(); }
+        if (row.Status == LookupStatus.Failed) _seen.Remove(row.SerialNumber);
         Refresh();
         _s.Lookup.FlushCache();
     }

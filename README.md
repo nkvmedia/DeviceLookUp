@@ -10,9 +10,19 @@ Windows tool for IT service desks: look up model and warranty for **Lenovo** and
 
 The app checks for updates when it starts. When one is available, an **Update** button appears in the sidebar; click it and the app restarts into the new version.
 
-## Dell setup
+## Dell on main (1.2.0 beta 1)
 
-Dell has no public lookup page apps can use, so Dell devices need a free Dell TechDirect API key:
+The current stable 1.1.0 download still requires TechDirect. The preview adds Dell Command | Warranty for seven-character service tags. It has not yet been validated against live customer warranties.
+
+1. In Settings choose **Prepare Dell** once if the utility is missing. This downloads Dell's [6.6.1 package](https://www.dell.com/support/home/en-us/drivers/driversdetails?driverid=5ft6f) from Dell, verifies the package and inner setup SHA-256, then requests an administrative image under local app data. Use this only if you accept Dell's license. An existing Dell Command installation is detected automatically. Windows policies or missing permissions may prevent extraction.
+2. Keep Automatic selected or choose Dell Command to use it exclusively for Dell. Enter a tag, scan it, or import a mixed CSV. The app batches up to 100 distinct Dell tags per invocation. Dell receives tags for warranty retrieval. Temporary input and output are removed after the process finishes. Dell may keep its own logs.
+3. Check model, plan and coverage dates against your inventory. The latest ending coverage is displayed. The app does not assume a five-year term or invent a product image. Missing report rows are retryable errors. Bulk export includes visible rows only.
+
+For a separate Windows preparation check run `dotnet run --project tests/DeviceLookup.Tests -c Release -- --prepare-dell`. This downloads the package if needed. The default tests use synthetic data.
+
+### Optional TechDirect API
+
+Automatic uses the API if credentials are configured. Select API only to require credentials.
 
 1. Sign in at tdm.dell.com (business account).
 2. Services, Get support and replace parts, APIs, **Request API Key**, project type **Warranty**.

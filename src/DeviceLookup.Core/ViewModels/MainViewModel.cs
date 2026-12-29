@@ -64,7 +64,12 @@ public sealed class MainViewModel : ObservableObject
     public string WindowTitle => $"Device Lookup v{AppInfo.Version}";
 
     public bool LenovoOn => _s.Settings.LenovoEnabled;
-    public bool DellOn => _s.Settings.DellEnabled && _s.Settings.DellMode != Models.DellMode.PublicOnly && _s.Settings.DellConfigured;
+    public bool DellOn => _s.Settings.DellEnabled && (_s.Settings.DellMode switch
+    {
+        Models.DellMode.PublicOnly => _s.Command?.Available == true,
+        Models.DellMode.ApiOnly => _s.Settings.DellConfigured,
+        _ => _s.Settings.DellConfigured || _s.Command?.Available == true
+    });
 
     public bool HasUpdate => _pendingVersion != null;
     public string UpdateText => _updating ? $"Updating… {_updatePercent}%" : $"Update {_pendingVersion} available";

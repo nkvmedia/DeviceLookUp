@@ -7,13 +7,15 @@ internal static class HttpRetry
     /// A user cancel is never retried.
     /// </summary>
     public static async Task<string> GetStringAsync(
-        HttpClient http, string url, TimeSpan baseDelay, CancellationToken ct, int attempts = 3)
+        HttpClient http, string url, TimeSpan baseDelay, CancellationToken ct, int attempts = 3, string? bearer = null)
     {
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                using var resp = await http.GetAsync(url, ct).ConfigureAwait(false);
+                using var request = new HttpRequestMessage(HttpMethod.Get, url);
+                if (bearer != null) request.Headers.Authorization = new("Bearer", bearer);
+                using var resp = await http.SendAsync(request, ct).ConfigureAwait(false);
                 var code = (int)resp.StatusCode;
                 if ((code == 429 || code >= 500) && attempt < attempts)
                 {
@@ -23,7 +25,7 @@ internal static class HttpRetry
                 resp.EnsureSuccessStatusCode();
                 return await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             }
-            catch (HttpRequestException) when (attempt < attempts)
+            catch (HttpRequestException ex) when (ex.StatusCode == null && attempt < attempts)
             {
                 await Task.Delay(baseDelay * attempt, ct).ConfigureAwait(false);
             }
